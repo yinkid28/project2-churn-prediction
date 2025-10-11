@@ -2,6 +2,7 @@
 Customer Churn Prediction & CLV Analysis App
 ============================================
 Interactive Streamlit app for churn prediction and customer lifetime value analysis.
+UPDATED VERSION - Includes ROC curves, confusion matrix, and feature importance
 """
 
 import streamlit as st
@@ -10,7 +11,7 @@ import numpy as np
 import joblib
 import matplotlib.pyplot as plt
 import seaborn as sns
-from sklearn.metrics import roc_curve, confusion_matrix
+from sklearn.metrics import roc_curve, confusion_matrix, auc
 import plotly.express as px
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
@@ -281,6 +282,7 @@ def predict_tab():
     # Load models and data
     models, encoders, feature_cols = load_models()
     if models is None:
+        st.error("⚠️ Models not found. Please run: `python src/train_models.py`")
         return
     
     # Customer input form
@@ -330,6 +332,8 @@ def predict_tab():
                         
                 except Exception as e:
                     st.error(f"Error with {name}: {e}")
+                    import traceback
+                    st.code(traceback.format_exc())
             
             # Ensemble prediction
             if predictions:
@@ -357,7 +361,7 @@ def predict_tab():
             
             # CLV calculation explanation
             with st.expander("💡 How CLV is Calculated"):
-                st.markdown("""
+                st.markdown(f"""
                 **Formula:** CLV = Monthly Charges × Expected Tenure
                 
                 **Assumptions:**
@@ -366,10 +370,10 @@ def predict_tab():
                 - Based on current monthly charges
                 
                 **Your Customer:**
-                - Monthly Charges: ${:,.0f}
+                - Monthly Charges: ${monthly_charges:,.0f}
                 - Expected Tenure: 24 months
-                - **CLV = ${:,.0f} × 24 = ${:,.0f}**
-                """.format(monthly_charges, monthly_charges, clv))
+                - **CLV = ${monthly_charges:,.0f} × 24 = ${clv:,.0f}**
+                """)
         
         # Feature importance (simplified)
         st.subheader("🔍 Key Risk Factors")
@@ -432,13 +436,29 @@ def predict_tab():
             """)
 
 def model_performance_tab():
-    """Model performance comparison tab."""
+    """Model performance comparison tab - COMPLETE VERSION WITH ALL REQUIREMENTS."""
     
     st.header("📈 Model Performance Analysis")
     
-    # Load results
+    # Load results and models
     results_df = get_model_results()
+    models, encoders, feature_cols = load_models()
     
+    if models is None:
+        st.error("Models not found. Please train models first.")
+        return
+    
+    # Load test data for visualizations
+    try:
+        test_df = pd.read_csv('data/processed/test.csv')
+        X_test = test_df[feature_cols]
+        y_test = test_df['Churn']
+    except:
+        st.warning("Test data not found. Some visualizations will be limited.")
+        X_test = None
+        y_test = None
+    
+    # ===== SECTION 1: METRICS TABLE =====
     col1, col2 = st.columns(2)
     
     with col1:
@@ -450,7 +470,7 @@ def model_performance_tab():
             'Recall': '{:.3f}',
             'F1': '{:.3f}',
             'AUC': '{:.3f}'
-        }).highlight_max(axis=0, subset=['Precision', 'Recall', 'F1', 'AUC'])
+        }).highlight_max(axis=0, subset=['Precision', 'Recall', 'F1', 'AUC'], color='lightgreen')
         
         st.dataframe(styled_results, use_container_width=True)
         
@@ -468,6 +488,7 @@ def model_performance_tab():
         fig = go.Figure()
         
         metrics = ['Precision', 'Recall', 'F1', 'AUC']
+        colors = ['#1f77b4', '#ff7f0e', '#2ca02c']
         
         for idx, row in results_df.iterrows():
             fig.add_trace(go.Scatterpolar(
@@ -475,7 +496,7 @@ def model_performance_tab():
                 theta=metrics,
                 fill='toself',
                 name=row['Model'],
-                line_color=['#1f77b4', '#ff7f0e', '#2ca02c'][idx]
+                line_color=colors[idx]
             ))
         
         fig.update_layout(
@@ -490,7 +511,229 @@ def model_performance_tab():
         
         st.plotly_chart(fig, use_container_width=True)
     
-    # Model insights
+    st.markdown("---")
+    
+    # ===== SECTION 2: ROC CURVES (OVERLAY) - REQUIRED =====
+    st.subheader("📈 ROC Curves - Model Comparison")
+    
+    if X_test is not None and y_test is not None:
+        fig_roc = go.Figure()
+        
+        # Add ROC curve for each model
+        colors_roc = ['#1f77b4', '#ff7f0e', '#2ca02c']
+        for idx, (model_name, model) in enumerate(models.items()):
+            try:
+                # Get predictions
+                y_pred_proba = model.predict_proba(X_test)[:, 1]
+                
+                # Calculate ROC curve
+                fpr, tpr, _ = roc_curve(y_test, y_pred_proba)
+                roc_auc = auc(fpr, tpr)
+                
+                # Add to plot
+                fig_roc.add_trace(go.Scatter(
+                    x=fpr,
+                    y=tpr,
+                    mode='lines',
+                    name=f'{model_name} (AUC = {roc_auc:.3f})',
+                    line=dict(width=3, color=colors_roc[idx])
+                ))
+            except Exception as e:
+                st.warning(f"Could not generate ROC curve for {model_name}: {e}")
+        
+        # Add diagonal reference line
+        fig_roc.add_trace(go.Scatter(
+            x=[0, 1],
+            y=[0, 1],
+            mode='lines',
+            name='Random Classifier',
+            line=dict(color='gray', width=2, dash='dash')
+        ))
+        
+        fig_roc.update_layout(
+            title='ROC Curves - All Models (Overlay)',
+            xaxis_title='False Positive Rate',
+            yaxis_title='True Positive Rate',
+            height=500,
+            hovermode='closest',
+            legend=dict(
+                yanchor="bottom",
+                y=0.05,
+                xanchor="right",
+                x=0.95
+            )
+        )
+        
+        st.plotly_chart(fig_roc, use_container_width=True)
+        
+        st.info("""
+        **📊 How to read ROC curves:**
+        - The closer the curve follows the top-left corner, the better the model
+        - AUC (Area Under Curve) measures overall performance (1.0 = perfect, 0.5 = random)
+        - All our models significantly outperform random guessing (diagonal line)
+        """)
+    else:
+        st.warning("⚠️ Test data not available. Please run: `python src/data_prep.py`")
+    
+    st.markdown("---")
+    
+    # ===== SECTION 3: CONFUSION MATRIX FOR SELECTED MODEL - REQUIRED =====
+    st.subheader("🎯 Confusion Matrix")
+    
+    # Model selector
+    selected_model = st.selectbox(
+        "Select model to view confusion matrix:",
+        list(models.keys()),
+        index=2  # Default to XGBoost (usually best)
+    )
+    
+    if X_test is not None and y_test is not None:
+        col1, col2 = st.columns([2, 1])
+        
+        with col1:
+            try:
+                # Get predictions for selected model
+                model = models[selected_model]
+                y_pred = model.predict(X_test)
+                
+                # Calculate confusion matrix
+                cm = confusion_matrix(y_test, y_pred)
+                
+                # Create confusion matrix heatmap using plotly
+                fig_cm = go.Figure(data=go.Heatmap(
+                    z=cm,
+                    x=['Predicted: Stay', 'Predicted: Churn'],
+                    y=['Actual: Stay', 'Actual: Churn'],
+                    colorscale='Blues',
+                    text=cm,
+                    texttemplate='%{text}',
+                    textfont={"size": 20},
+                    hovertemplate='%{y}<br>%{x}<br>Count: %{z}<extra></extra>'
+                ))
+                
+                fig_cm.update_layout(
+                    title=f'Confusion Matrix - {selected_model}',
+                    xaxis_title='Predicted',
+                    yaxis_title='Actual',
+                    height=400
+                )
+                
+                st.plotly_chart(fig_cm, use_container_width=True)
+            except Exception as e:
+                st.error(f"Error generating confusion matrix: {e}")
+        
+        with col2:
+            st.markdown("### 📊 Matrix Breakdown")
+            
+            try:
+                tn, fp, fn, tp = cm.ravel()
+                total = tn + fp + fn + tp
+                
+                st.metric("True Negatives", f"{tn:,}", 
+                         f"{tn/total:.1%} - Correct Stay")
+                st.metric("True Positives", f"{tp:,}", 
+                         f"{tp/total:.1%} - Correct Churn")
+                st.metric("False Positives", f"{fp:,}", 
+                         f"{fp/total:.1%} - Wrong alert")
+                st.metric("False Negatives", f"{fn:,}", 
+                         f"{fn/total:.1%} - Missed churn")
+                
+                st.markdown(f"""
+                **Key Metrics:**
+                - **Accuracy**: {(tp+tn)/total:.1%}
+                - **Precision**: {tp/(tp+fp) if (tp+fp) > 0 else 0:.1%}
+                - **Recall**: {tp/(tp+fn) if (tp+fn) > 0 else 0:.1%}
+                """)
+            except:
+                pass
+    else:
+        st.warning("⚠️ Test data not available. Please run: `python src/data_prep.py`")
+    
+    st.markdown("---")
+    
+    # ===== SECTION 4: GLOBAL FEATURE IMPORTANCE - REQUIRED =====
+    st.subheader("🔍 Global Feature Importance")
+    
+    # Model selector for feature importance
+    selected_model_fi = st.selectbox(
+        "Select model for feature importance:",
+        list(models.keys()),
+        index=2,  # Default to XGBoost
+        key="fi_selector"
+    )
+    
+    try:
+        model = models[selected_model_fi]
+        
+        # Get feature importance based on model type
+        if 'Logistic' in selected_model_fi:
+            # For logistic regression, use coefficient magnitude
+            if hasattr(model, 'named_steps'):
+                lr_model = model.named_steps['classifier']
+                coefficients = lr_model.coef_[0]
+                
+                # Get feature importance (absolute coefficients)
+                importance = np.abs(coefficients)
+                
+                importance_df = pd.DataFrame({
+                    'feature': feature_cols,
+                    'importance': importance
+                }).sort_values('importance', ascending=False).head(15)
+                
+                st.info(f"**{selected_model_fi}**: Showing absolute coefficient values (higher = more influential)")
+            
+        else:
+            # For tree-based models, use built-in feature importance
+            if hasattr(model, 'named_steps'):
+                tree_model = model.named_steps['classifier']
+            else:
+                tree_model = model
+            
+            importance = tree_model.feature_importances_
+            
+            importance_df = pd.DataFrame({
+                'feature': feature_cols,
+                'importance': importance
+            }).sort_values('importance', ascending=False).head(15)
+            
+            st.info(f"**{selected_model_fi}**: Showing built-in feature importance (Gini importance for trees)")
+        
+        # Create horizontal bar chart
+        fig_importance = go.Figure(go.Bar(
+            x=importance_df['importance'],
+            y=importance_df['feature'],
+            orientation='h',
+            marker=dict(
+                color=importance_df['importance'],
+                colorscale='Viridis',
+                showscale=True,
+                colorbar=dict(title="Importance")
+            )
+        ))
+        
+        fig_importance.update_layout(
+            title=f'Top 15 Most Important Features - {selected_model_fi}',
+            xaxis_title='Importance Score',
+            yaxis_title='Feature',
+            height=600,
+            yaxis={'categoryorder':'total ascending'}
+        )
+        
+        st.plotly_chart(fig_importance, use_container_width=True)
+        
+        # Show importance table
+        with st.expander("📋 View Feature Importance Table"):
+            st.dataframe(
+                importance_df.style.format({'importance': '{:.4f}'}),
+                use_container_width=True
+            )
+    
+    except Exception as e:
+        st.error(f"Error generating feature importance: {e}")
+    
+    st.markdown("---")
+    
+    # ===== SECTION 5: MODEL INSIGHTS =====
     st.subheader("🔍 Model Insights")
     
     col1, col2, col3 = st.columns(3)
@@ -807,8 +1050,8 @@ def main():
     st.markdown("---")
     st.markdown("""
     <div style='text-align: center'>
-        <p>Built with ❤️ using Streamlit | 
-        <a href='https://github.com/yinkid28/project2-churn-prediction' target='_blank'>GitHub Repository</a> | 
+        <p>Built using Streamlit | 
+        <a href='https://github.com/your-repo/project2-churn-prediction' target='_blank'>GitHub Repository</a> | 
         <a href='https://www.youtube.com/watch?v=your-video' target='_blank'>Video Demo</a>
         </p>
     </div>
