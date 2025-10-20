@@ -1089,8 +1089,8 @@ def main():
     st.markdown("""
     <div style='text-align: center'>
         <p>Built using Streamlit | 
-        <a href='https://github.com/your-repo/project2-churn-prediction' target='_blank'>GitHub Repository</a> | 
-        <a href='https://www.youtube.com/watch?v=your-video' target='_blank'>Video Demo</a>
+        <a href='https://github.com/yinkid28/project2-churn-prediction' target='_blank'>GitHub Repository</a> | 
+        <a href='https://www.loom.com/share/db0aa7aa9cc74f0fb3e3ce39f0a628d3' target='_blank'>Video Demo</a>
         </p>
     </div>
     """, unsafe_allow_html=True)
