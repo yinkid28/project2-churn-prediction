@@ -1,7 +1,8 @@
 """
-Customer Churn Prediction - Data Preparation
+Customer Churn Prediction - Data Preparation (CORRECTED VERSION)
 ============================================
 This script handles data loading, cleaning, feature engineering, and CLV calculation.
+FIX: CLV now uses actual tenure instead of fixed 24 months assumption.
 """
 
 import pandas as pd
@@ -84,27 +85,36 @@ def engineer_features(df):
     
     return df
 
-def calculate_clv(df, expected_tenure_months=24):
+def calculate_clv(df):
     """
-    Calculate Customer Lifetime Value.
+    Calculate Customer Lifetime Value - CORRECTED VERSION.
     
-    Assumption: Expected tenure is 24 months for all customers.
-    This is a simplified approach - in practice, you might use 
-    survival analysis or segment-specific estimates.
+    Uses actual tenure instead of fixed expected tenure.
+    This makes CLV more realistic: loyal customers = higher CLV.
+    
+    Rationale:
+    - Actual tenure represents proven customer loyalty
+    - Long-term customers have demonstrated value
+    - More business-realistic than fixed assumptions
     """
     
     df = df.copy()
-    df['expected_tenure'] = expected_tenure_months
-    df['clv'] = df['MonthlyCharges'] * df['expected_tenure']
+    
+    # CORRECTED: Use actual tenure instead of fixed 24 months
+    df['clv'] = df['MonthlyCharges'] * df['tenure']
+    
+    print(f"CLV Calculation Method: MonthlyCharges × ActualTenure")
+    print(f"This rewards long-term loyal customers with higher CLV values.")
     
     # Create CLV quartiles
     df['clv_quartile'] = pd.qcut(
         df['clv'],
         q=4,
-        labels=['Low', 'Medium', 'High', 'Premium']
+        labels=['Low', 'Medium', 'High', 'Premium'],
+        duplicates='drop'  # Handle duplicate edges
     ).astype(str)
     
-    print(f"CLV Statistics:")
+    print(f"\nCLV Statistics:")
     print(df['clv'].describe())
     print(f"\nCLV Quartiles:")
     print(df['clv_quartile'].value_counts().sort_index())
@@ -120,6 +130,8 @@ def encode_categorical_features(df):
     categorical_cols = df.select_dtypes(include=['object']).columns.tolist()
     if 'Churn' in categorical_cols:
         categorical_cols.remove('Churn')
+    if 'customerID' in categorical_cols:
+        categorical_cols.remove('customerID')
     
     # Initialize encoders dictionary
     encoders = {}
@@ -146,7 +158,7 @@ def split_data(df, test_size=0.2, val_size=0.2, random_state=42):
     """Split data into train/val/test with stratification."""
     
     # Separate features and target
-    X = df.drop(['Churn'], axis=1)
+    X = df.drop(['Churn', 'customerID'], axis=1, errors='ignore')
     y = df['Churn']
     
     # First split: train+val and test
@@ -184,13 +196,13 @@ def save_processed_data(X_splits, y_splits, encoders):
     
     # Combine features and targets
     train_df = X_train.copy()
-    train_df['Churn'] = y_train
+    train_df['Churn'] = y_train.values
     
     val_df = X_val.copy()
-    val_df['Churn'] = y_val
+    val_df['Churn'] = y_val.values
     
     test_df = X_test.copy()
-    test_df['Churn'] = y_test
+    test_df['Churn'] = y_test.values
     
     # Save splits
     train_df.to_csv('data/processed/train.csv', index=False)
@@ -207,7 +219,7 @@ def save_processed_data(X_splits, y_splits, encoders):
 def main():
     """Main data preparation pipeline."""
     
-    print("=== Customer Churn Data Preparation ===\n")
+    print("=== Customer Churn Data Preparation (CORRECTED VERSION) ===\n")
     
     # Step 1: Load and clean data
     print("1. Loading and cleaning data...")
@@ -217,9 +229,9 @@ def main():
     print("\n2. Engineering features...")
     df = engineer_features(df)
     
-    # Step 3: Calculate CLV
-    print("\n3. Calculating CLV...")
-    df = calculate_clv(df, expected_tenure_months=24)
+    # Step 3: Calculate CLV (CORRECTED - uses actual tenure)
+    print("\n3. Calculating CLV (using actual tenure)...")
+    df = calculate_clv(df)
     
     # Step 4: Encode categorical features
     print("\n4. Encoding categorical features...")
@@ -234,10 +246,11 @@ def main():
     save_processed_data(X_splits, y_splits, encoders)
     
     print("\n✅ Data preparation complete!")
+    print("✅ CLV now uses ACTUAL TENURE - more realistic and business-logical!")
     
     # Show final dataset info
     print(f"\nFinal dataset shape: {df.shape}")
-    print(f"Features: {[col for col in df.columns if col != 'Churn']}")
+    print(f"Features: {[col for col in df.columns if col not in ['Churn', 'customerID']]}")
 
 if __name__ == "__main__":
     main()

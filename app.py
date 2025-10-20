@@ -194,10 +194,9 @@ def engineer_features(customer_data):
         (df.get('OnlineSecurity', pd.Series(['No'])).iloc[0] == 'No')
     )
     
-    # 5. CLV calculation
-    expected_tenure = 24
-    df['expected_tenure'] = expected_tenure
-    df['clv'] = df['MonthlyCharges'] * expected_tenure
+    # 5. CLV calculation - CORRECTED VERSION
+    # Use actual tenure instead of fixed 24 months
+    df['clv'] = df['MonthlyCharges'] * df['tenure']
     
     # 6. CLV quartile
     clv_val = df['clv'].iloc[0]
@@ -804,7 +803,7 @@ def model_performance_tab():
             st.warning(f"⚠️ F1 Target: {best_f1:.3f} < 0.70")
 
 def clv_overview_tab():
-    """CLV analysis overview tab."""
+    """CLV analysis overview tab - FIXED VERSION with correct quartile handling."""
     
     st.header("💎 Customer Lifetime Value Analysis")
     
@@ -815,6 +814,14 @@ def clv_overview_tab():
     
     # Load encoders to decode categorical variables
     _, encoders, _ = load_models()
+    
+    # IMPORTANT: Decode the clv_quartile back to readable labels
+    # The encoding is alphabetical: High=0, Low=1, Medium=2, Premium=3
+    if encoders and 'clv_quartile' in encoders:
+        quartile_decoder = {i: label for i, label in enumerate(encoders['clv_quartile'].classes_)}
+        train_df['clv_quartile_label'] = train_df['clv_quartile'].map(quartile_decoder)
+    else:
+        train_df['clv_quartile_label'] = train_df['clv_quartile']
     
     col1, col2 = st.columns(2)
     
@@ -848,17 +855,16 @@ def clv_overview_tab():
     with col2:
         st.subheader("🎯 Churn Rate by CLV Quartile")
         
-        # Calculate churn by CLV quartile
-        churn_by_clv = train_df.groupby('clv_quartile')['Churn'].agg(['count', 'sum', 'mean'])
+        # Calculate churn by CLV quartile using DECODED labels
+        churn_by_clv = train_df.groupby('clv_quartile_label')['Churn'].agg(['count', 'sum', 'mean'])
         churn_by_clv.columns = ['Total', 'Churned', 'Churn_Rate']
         churn_by_clv['Churn_Rate'] *= 100  # Convert to percentage
         
-        # Decode quartile labels if encoded
-        if encoders and 'clv_quartile' in encoders:
-            quartile_labels = [encoders['clv_quartile'].classes_[i] for i in churn_by_clv.index]
-            churn_by_clv.index = quartile_labels
+        # Sort by quartile order: Low, Medium, High, Premium
+        quartile_order = ['Low', 'Medium', 'High', 'Premium']
+        churn_by_clv = churn_by_clv.reindex([q for q in quartile_order if q in churn_by_clv.index])
         
-        # Create bar chart
+        # Create bar chart with proper ordering
         fig_churn = px.bar(
             x=churn_by_clv.index,
             y=churn_by_clv['Churn_Rate'],
@@ -868,23 +874,30 @@ def clv_overview_tab():
             color_continuous_scale='Reds'
         )
         fig_churn.update_layout(height=400, showlegend=False)
+        fig_churn.update_xaxes(categoryorder='array', categoryarray=quartile_order)
         st.plotly_chart(fig_churn, use_container_width=True)
+        
+        # Show the actual numbers for verification
+        st.markdown("### 📋 Churn by Quartile")
+        display_df = churn_by_clv[['Total', 'Churned', 'Churn_Rate']].copy()
+        display_df['Churn_Rate'] = display_df['Churn_Rate'].apply(lambda x: f"{x:.2f}%")
+        st.dataframe(display_df, use_container_width=True)
         
         # Revenue at risk
         st.markdown("### Revenue at Risk")
-        revenue_at_risk = train_df.groupby('clv_quartile').agg({
+        revenue_at_risk = train_df.groupby('clv_quartile_label').agg({
             'clv': 'mean',
             'Churn': 'sum'
         })
         revenue_at_risk['Risk'] = revenue_at_risk['clv'] * revenue_at_risk['Churn']
         
-        if encoders and 'clv_quartile' in encoders:
-            revenue_at_risk.index = quartile_labels
+        # Reorder
+        revenue_at_risk = revenue_at_risk.reindex([q for q in quartile_order if q in revenue_at_risk.index])
         
         total_risk = revenue_at_risk['Risk'].sum()
         
         for idx, row in revenue_at_risk.iterrows():
-            percentage = (row['Risk'] / total_risk) * 100
+            percentage = (row['Risk'] / total_risk) * 100 if total_risk > 0 else 0
             st.metric(
                 f"{idx} CLV Risk",
                 f"${row['Risk']:,.0f}",
@@ -894,67 +907,92 @@ def clv_overview_tab():
     # Business insights
     st.subheader("💡 Key Business Insights")
     
-    # Calculate insights
-    if encoders and 'clv_quartile' in encoders:
-        quartile_labels = [encoders['clv_quartile'].classes_[i] for i in range(4)]
+    insights_col1, insights_col2 = st.columns(2)
+    
+    with insights_col1:
+        st.markdown("#### 🎯 Retention Priorities")
         
-        insights_col1, insights_col2 = st.columns(2)
+        # Find quartile with highest revenue at risk
+        highest_risk_quartile = revenue_at_risk['Risk'].idxmax()
+        highest_risk_amount = revenue_at_risk['Risk'].max()
         
-        with insights_col1:
-            st.markdown("#### 🎯 Retention Priorities")
-            
-            # Find quartile with highest revenue at risk
-            highest_risk_quartile = revenue_at_risk['Risk'].idxmax()
-            highest_risk_amount = revenue_at_risk['Risk'].max()
-            
-            st.info(f"""
-            **Primary Focus:** {highest_risk_quartile} CLV customers
-            - Total revenue at risk: ${highest_risk_amount:,.0f}
-            - These customers should be the top priority for retention campaigns
-            """)
-            
-            # Find quartile with highest churn rate
-            highest_churn_quartile = churn_by_clv['Churn_Rate'].idxmax()
-            highest_churn_rate = churn_by_clv['Churn_Rate'].max()
-            
-            st.warning(f"""
-            **Churn Challenge:** {highest_churn_quartile} CLV segment
-            - Churn rate: {highest_churn_rate:.1f}%
-            - Requires immediate intervention strategies
-            """)
+        # Find quartile with highest churn rate
+        highest_churn_quartile = churn_by_clv['Churn_Rate'].idxmax()
+        highest_churn_rate = churn_by_clv['Churn_Rate'].max()
         
-        with insights_col2:
-            st.markdown("#### 💰 Value Optimization")
-            
-            # CLV efficiency
-            avg_clv_by_quartile = train_df.groupby('clv_quartile')['clv'].mean()
-            if encoders and 'clv_quartile' in encoders:
-                avg_clv_by_quartile.index = quartile_labels
-            
-            premium_clv = avg_clv_by_quartile.max()
-            low_clv = avg_clv_by_quartile.min()
-            clv_ratio = premium_clv / low_clv
-            
-            st.success(f"""
-            **Value Spread:** {clv_ratio:.1f}x difference
-            - Premium customers: ${premium_clv:,.0f}
-            - Low-value customers: ${low_clv:,.0f}
-            - Focus upselling efforts on medium-value segments
-            """)
-            
-            # Retention ROI
-            total_customers_at_risk = train_df['Churn'].sum()
-            total_revenue_at_risk = (train_df['clv'] * train_df['Churn']).sum()
-            avg_risk_per_customer = total_revenue_at_risk / total_customers_at_risk
-            
-            st.info(f"""
-            **Retention ROI:** Prevent one churn = ${avg_risk_per_customer:,.0f}
-            - Total customers at risk: {total_customers_at_risk:,}
-            - Total revenue at risk: ${total_revenue_at_risk:,.0f}
-            - Justify retention spend up to ${avg_risk_per_customer*0.2:,.0f} per customer
-            """)
+        st.info(f"""
+        **Primary Focus:** {highest_risk_quartile} CLV customers
+        - Total revenue at risk: ${highest_risk_amount:,.0f}
+        - These customers should be the top priority for retention campaigns
+        """)
+        
+        st.warning(f"""
+        **Churn Challenge:** {highest_churn_quartile} CLV segment
+        - Churn rate: {highest_churn_rate:.1f}%
+        - Requires immediate intervention strategies
+        """)
+    
+    with insights_col2:
+        st.markdown("#### 💰 Value Optimization")
+        
+        # CLV efficiency
+        avg_clv_by_quartile = train_df.groupby('clv_quartile_label')['clv'].mean()
+        avg_clv_by_quartile = avg_clv_by_quartile.reindex([q for q in quartile_order if q in avg_clv_by_quartile.index])
+        
+        premium_clv = avg_clv_by_quartile['Premium'] if 'Premium' in avg_clv_by_quartile.index else 0
+        low_clv = avg_clv_by_quartile['Low'] if 'Low' in avg_clv_by_quartile.index else 1
+        clv_ratio = premium_clv / low_clv if low_clv > 0 else 0
+        
+        st.success(f"""
+        **Value Spread:** {clv_ratio:.1f}x difference
+        - Premium customers: ${premium_clv:,.0f}
+        - Low-value customers: ${low_clv:,.0f}
+        - Focus upselling efforts on Medium/High segments
+        """)
+        
+        # Retention ROI
+        total_customers_at_risk = int(train_df['Churn'].sum())
+        total_revenue_at_risk = (train_df['clv'] * train_df['Churn']).sum()
+        avg_risk_per_customer = total_revenue_at_risk / total_customers_at_risk if total_customers_at_risk > 0 else 0
+        
+        st.info(f"""
+        **Retention ROI:** Prevent one churn = ${avg_risk_per_customer:,.0f}
+        - Total customers at risk: {total_customers_at_risk:,}
+        - Total revenue at risk: ${total_revenue_at_risk:,.0f}
+        - Justify retention spend up to ${avg_risk_per_customer*0.2:,.0f} per customer
+        """)
+    
+    # Verify the logic is correct
+    st.markdown("---")
+    st.subheader("🔍 Data Verification")
+    
+    with st.expander("📊 View CLV Quartile Details"):
+        # Show average CLV and churn rate by quartile to verify logic
+        verification_df = train_df.groupby('clv_quartile_label').agg({
+            'clv': ['mean', 'min', 'max'],
+            'tenure': 'mean',
+            'MonthlyCharges': 'mean',
+            'Churn': 'mean'
+        }).round(2)
+        
+        verification_df.columns = ['Avg_CLV', 'Min_CLV', 'Max_CLV', 'Avg_Tenure', 'Avg_Monthly', 'Churn_Rate']
+        verification_df['Churn_Rate'] = (verification_df['Churn_Rate'] * 100).round(2)
+        verification_df = verification_df.reindex([q for q in quartile_order if q in verification_df.index])
+        
+        st.dataframe(verification_df, use_container_width=True)
+        
+        st.markdown("""
+        **Expected Pattern (if data is correct):**
+        - **Low CLV**: Low tenure + Low monthly → HIGH churn
+        - **Medium CLV**: Medium tenure + Medium monthly → MEDIUM churn
+        - **High CLV**: Higher tenure + Higher monthly → LOWER churn
+        - **Premium CLV**: Highest tenure + Highest monthly → LOWEST churn
+        
+        If this pattern doesn't appear, the CLV calculation may need adjustment.
+        """)
     
     # Actionable recommendations
+    st.markdown("---")
     st.subheader("🚀 Actionable Recommendations")
     
     rec_col1, rec_col2, rec_col3 = st.columns(3)
@@ -963,15 +1001,15 @@ def clv_overview_tab():
         st.markdown("""
         ### 🎯 Immediate Actions
         
-        1. **Prioritize High-Value Churners**
-           - Create dedicated retention team for Premium CLV customers
-           - Implement early warning system
+        1. **Prioritize High-Risk, High-Value**
+           - Identify customers in Premium/High quartiles with >60% churn probability
+           - Immediate personal outreach
         
         2. **Segment-Specific Campaigns**
-           - Premium: White-glove service, loyalty rewards
-           - High: Contract upgrade incentives
+           - Premium: Executive-level retention, VIP treatment
+           - High: Contract incentives, loyalty programs
            - Medium: Feature education, usage optimization
-           - Low: Value demonstration, basic retention offers
+           - Low: Value demonstration, onboarding improvement
         """)
     
     with rec_col2:
@@ -980,12 +1018,12 @@ def clv_overview_tab():
         
         1. **Predictive Interventions**
            - Deploy churn prediction models in production
-           - Automate risk scoring and alerts
+           - Automate risk scoring and alerts by CLV segment
         
-        2. **CLV Optimization**
-           - Focus upselling on medium CLV customers
-           - Analyze premium customer success patterns
-           - Develop CLV growth strategies
+        2. **CLV Growth**
+           - Focus upselling on Medium→High transitions
+           - Analyze Premium customer success patterns
+           - Develop tenure extension strategies
         """)
     
     with rec_col3:
@@ -993,13 +1031,13 @@ def clv_overview_tab():
         ### 💡 Long-term Improvements
         
         1. **Advanced Analytics**
-           - Implement survival analysis for tenure prediction
-           - Develop dynamic CLV models
+           - Implement cohort analysis by acquisition channel
+           - Develop dynamic CLV models with discount rates
         
         2. **Operational Excellence**
-           - Create retention playbooks by segment
-           - Establish CLV-based customer success metrics
-           - Regular model performance monitoring
+           - Create retention playbooks by CLV segment
+           - Establish CLV-based KPIs for customer success
+           - Regular model performance monitoring and retraining
         """)
 
 def main():
