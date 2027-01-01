@@ -98,7 +98,8 @@ model_results.csv         Test scores
 
 ## Limitations
 
-- The app groups tenure and customer value slightly differently from the training code, so its predictions can differ a little from the tested models. In a check on the test set, about 2% of customers moved to a different risk level.
+- The app's form doesn't ask about multiple phone lines, online backup, device protection or streaming. It assumes the customer has none of them, so predictions are less reliable for customers who do.
+- The app estimates total charges as monthly charge × months, while training used the real billed total. On the test set, this moved 11 of 1,409 customers to a different risk level.
 - The data is one snapshot of one telecom company, so the results may not carry over to other businesses.
 - Customer value looks backwards and doesn't predict future spending.
 

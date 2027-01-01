@@ -128,7 +128,7 @@ This document outlines how AI (Claude) was used throughout the Customer Churn Pr
 ## 🔧 Critical Manual Implementations
 
 ### Business Logic Validation
-- **CLV Assumptions**: Verified 24-month expected tenure assumption against industry benchmarks
+- **CLV Method**: Replaced the original fixed 24-month assumption with each customer's actual tenure
 - **Risk Factor Weightings**: Confirmed that contract type, tenure, and payment method are primary churn drivers
 - **Performance Targets**: Validated that 80%+ AUC and 60%+ recall are achievable and meaningful
 

@@ -59,14 +59,8 @@ def get_model_results():
         results_df = pd.read_csv('model_results.csv')
         return results_df
     except FileNotFoundError:
-        # Create dummy results if file doesn't exist
-        return pd.DataFrame({
-            'Model': ['Logistic Regression', 'Random Forest', 'XGBoost'],
-            'Precision': [0.82, 0.85, 0.87],
-            'Recall': [0.65, 0.68, 0.72],
-            'F1': [0.72, 0.75, 0.79],
-            'AUC': [0.81, 0.84, 0.86]
-        })
+        st.error("Model results not found. Please run: `python src/train_models.py`")
+        return None
 
 def create_customer_input_form():
     """Create input form for customer data."""
@@ -146,11 +140,11 @@ def engineer_features(customer_data):
     
     # 1. Tenure buckets
     tenure_val = df['tenure'].iloc[0]
-    if tenure_val <= 6:
+    if tenure_val < 6:
         df['tenure_bucket'] = '0-6m'
-    elif tenure_val <= 12:
+    elif tenure_val < 12:
         df['tenure_bucket'] = '6-12m'
-    elif tenure_val <= 24:
+    elif tenure_val < 24:
         df['tenure_bucket'] = '12-24m'
     else:
         df['tenure_bucket'] = '24m+'
@@ -198,13 +192,13 @@ def engineer_features(customer_data):
     # Use actual tenure instead of fixed 24 months
     df['clv'] = df['MonthlyCharges'] * df['tenure']
     
-    # 6. CLV quartile
+    # 6. CLV quartile (same cut-offs as the training data)
     clv_val = df['clv'].iloc[0]
-    if clv_val < 1000:
+    if clv_val <= 394:
         df['clv_quartile'] = 'Low'
-    elif clv_val < 2000:
+    elif clv_val <= 1393.6:
         df['clv_quartile'] = 'Medium'
-    elif clv_val < 3000:
+    elif clv_val <= 3786.1:
         df['clv_quartile'] = 'High'
     else:
         df['clv_quartile'] = 'Premium'
@@ -239,8 +233,8 @@ def encode_customer_data(df, encoders, feature_cols):
             'Electronic check': 2,
             'Mailed check': 3
         },
-        'tenure_bucket': {'0-6m': 0, '6-12m': 1, '12-24m': 2, '24m+': 3},
-        'clv_quartile': {'Low': 0, 'Medium': 1, 'High': 2, 'Premium': 3}
+        'tenure_bucket': {'0-6m': 0, '12-24m': 1, '24m+': 2, '6-12m': 3},
+        'clv_quartile': {'High': 0, 'Low': 1, 'Medium': 2, 'Premium': 3}
     }
     
     # Apply encoding
@@ -361,17 +355,16 @@ def predict_tab():
             # CLV calculation explanation
             with st.expander("💡 How CLV is Calculated"):
                 st.markdown(f"""
-                **Formula:** CLV = Monthly Charges × Expected Tenure
+                **Formula:** CLV = Monthly Charges × Months as a Customer
                 
-                **Assumptions:**
-                - Expected tenure: 24 months for all customers
-                - No discount rate applied
+                **Notes:**
+                - Shows what the customer has spent so far, not a forecast
                 - Based on current monthly charges
                 
                 **Your Customer:**
                 - Monthly Charges: ${monthly_charges:,.0f}
-                - Expected Tenure: 24 months
-                - **CLV = ${monthly_charges:,.0f} × 24 = ${clv:,.0f}**
+                - Current Tenure: {tenure} months
+                - **CLV = ${monthly_charges:,.0f} × {tenure} = ${clv:,.0f}**
                 """)
         
         # Feature importance (simplified)
@@ -381,22 +374,22 @@ def predict_tab():
         risk_factors = []
         
         if customer_data['Contract'] == 'Month-to-month':
-            risk_factors.append("📅 Month-to-month contract (+30% risk)")
+            risk_factors.append("📅 Month-to-month contract")
         
         if customer_data['tenure'] < 12:
-            risk_factors.append("⏰ Low tenure (<12 months) (+25% risk)")
+            risk_factors.append("⏰ Low tenure (<12 months)")
         
         if customer_data['PaymentMethod'] == 'Electronic check':
-            risk_factors.append("💳 Electronic check payment (+20% risk)")
+            risk_factors.append("💳 Electronic check payment")
         
         if customer_data['SeniorCitizen'] == '1':
-            risk_factors.append("👴 Senior citizen (+15% risk)")
+            risk_factors.append("👴 Senior citizen")
         
         if customer_data['InternetService'] == 'Fiber optic' and customer_data['TechSupport'] == 'No':
-            risk_factors.append("🌐 Fiber optic without tech support (+15% risk)")
+            risk_factors.append("🌐 Fiber optic without tech support")
         
         if customer_data['MonthlyCharges'] > 80:
-            risk_factors.append("💸 High monthly charges (>$80) (+10% risk)")
+            risk_factors.append("💸 High monthly charges (>$80)")
         
         if risk_factors:
             for factor in risk_factors:
@@ -445,6 +438,9 @@ def model_performance_tab():
     
     if models is None:
         st.error("Models not found. Please train models first.")
+        return
+    
+    if results_df is None:
         return
     
     # Load test data for visualizations
