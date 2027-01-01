@@ -91,11 +91,11 @@ class ChurnPredictor:
         
         # Tenure buckets
         def get_tenure_bucket(tenure):
-            if tenure <= 6:
+            if tenure < 6:
                 return '0-6m'
-            elif tenure <= 12:
+            elif tenure < 12:
                 return '6-12m'
-            elif tenure <= 24:
+            elif tenure < 24:
                 return '12-24m'
             else:
                 return '24m+'
@@ -135,18 +135,16 @@ class ChurnPredictor:
             (df.get('OnlineSecurity', 'No') == 'No')
         ).astype(int)
         
-        # CLV calculation (expected tenure assumption)
-        expected_tenure = 24
-        df['expected_tenure'] = expected_tenure
-        df['clv'] = df['MonthlyCharges'] * expected_tenure
+        # CLV calculation (monthly charges x actual tenure, same as training)
+        df['clv'] = df['MonthlyCharges'] * df['tenure']
         
-        # CLV quartile (simplified)
+        # CLV quartile (same cut-offs as the training data)
         def get_clv_quartile(clv):
-            if clv < 1000:
+            if clv <= 394:
                 return 'Low'
-            elif clv < 2000:
+            elif clv <= 1393.6:
                 return 'Medium'
-            elif clv < 3000:
+            elif clv <= 3786.1:
                 return 'High'
             else:
                 return 'Premium'
@@ -182,8 +180,8 @@ class ChurnPredictor:
                 'Electronic check': 2, 
                 'Mailed check': 3
             },
-            'tenure_bucket': {'0-6m': 0, '6-12m': 1, '12-24m': 2, '24m+': 3},
-            'clv_quartile': {'Low': 0, 'Medium': 1, 'High': 2, 'Premium': 3}
+            'tenure_bucket': {'0-6m': 0, '12-24m': 1, '24m+': 2, '6-12m': 3},
+            'clv_quartile': {'High': 0, 'Low': 1, 'Medium': 2, 'Premium': 3}
         }
         
         # Apply encoding
@@ -268,15 +266,17 @@ class ChurnPredictor:
         else:
             return "High Risk", "🔴"
     
-    def calculate_clv(self, customer_data, expected_tenure=24):
-        """Calculate Customer Lifetime Value."""
+    def calculate_clv(self, customer_data):
+        """Calculate customer value: monthly charges x actual tenure."""
         
         if isinstance(customer_data, dict):
             monthly_charges = customer_data.get('MonthlyCharges', 0)
+            tenure = customer_data.get('tenure', 0)
         else:
             monthly_charges = customer_data.get('MonthlyCharges', pd.Series([0])).iloc[0]
+            tenure = customer_data.get('tenure', pd.Series([0])).iloc[0]
         
-        return monthly_charges * expected_tenure
+        return monthly_charges * tenure
     
     def get_prediction_summary(self, customer_data):
         """
@@ -349,9 +349,9 @@ class ChurnPredictor:
             ])
         
         # CLV-based recommendations
-        if clv > 3000:
+        if clv > 3786.1:
             recommendations.append("💎 PREMIUM CUSTOMER: Assign dedicated account manager")
-        elif clv > 2000:
+        elif clv > 1393.6:
             recommendations.append("⭐ HIGH VALUE: Priority customer service queue")
         
         return recommendations

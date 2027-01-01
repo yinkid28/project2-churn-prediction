@@ -207,13 +207,13 @@ def test_high_risk_customer(models, feature_cols, encoders):
     test_customer['monthly_to_total_ratio'] = 105.0 / max(1, 3 * 105.0)
     test_customer['has_internet_no_support'] = 1
     test_customer['fiber_no_security'] = 1
-    test_customer['expected_tenure'] = 24
-    test_customer['clv'] = 105.0 * 24
-    test_customer['clv_quartile'] = 'High'  # Simplified
+    test_customer['clv'] = 105.0 * 3  # Monthly charges x actual tenure
+    test_customer['clv_quartile'] = 'Low'
     
     # Encode categorical variables (simplified - you'd use the actual encoders)
     categorical_mappings = {
         'gender': {'Female': 0, 'Male': 1},
+        'SeniorCitizen': {'0': 0, '1': 1},
         'Partner': {'No': 0, 'Yes': 1},
         'Dependents': {'No': 0, 'Yes': 1},
         'PhoneService': {'No': 0, 'Yes': 1},
@@ -229,8 +229,8 @@ def test_high_risk_customer(models, feature_cols, encoders):
         'PaperlessBilling': {'No': 0, 'Yes': 1},
         'PaymentMethod': {'Bank transfer (automatic)': 0, 'Credit card (automatic)': 1, 
                          'Electronic check': 2, 'Mailed check': 3},
-        'tenure_bucket': {'0-6m': 0, '6-12m': 1, '12-24m': 2, '24m+': 3},
-        'clv_quartile': {'Low': 0, 'Medium': 1, 'High': 2, 'Premium': 3}
+        'tenure_bucket': {'0-6m': 0, '12-24m': 1, '24m+': 2, '6-12m': 3},
+        'clv_quartile': {'High': 0, 'Low': 1, 'Medium': 2, 'Premium': 3}
     }
     
     for col, mapping in categorical_mappings.items():
