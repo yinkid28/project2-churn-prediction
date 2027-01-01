@@ -1,244 +1,111 @@
-# Customer Churn Prediction & CLV Analysis
+# Customer Churn Prediction
 
-🎯 **Business Problem**: SaaS companies lose 5-7% of revenue annually to churn. This project builds a comprehensive churn prediction system with Customer Lifetime Value (CLV) analysis to prioritize retention efforts and maximize revenue protection.
+A Streamlit app that estimates how likely a telecom customer is to leave, and shows how much churned customers had already spent.
 
-## 🚀 Live Demo
+It compares three models (Logistic Regression, Random Forest and XGBoost) trained on the public IBM Telco Customer Churn dataset.
 
-**Deployed App**: [https://your-app-name.streamlit.app](https://your-app-name.streamlit.app) *(Update this with your actual URL after deployment)*  
-**Video Demo**: [https://youtu.be/your-video-id](https://youtu.be/your-video-id) *(Update this with your video link)*  
-**GitHub Repository**: [https://github.com/YOUR_USERNAME/project2-churn-prediction](https://github.com/YOUR_USERNAME/project2-churn-prediction) *(Update with your GitHub URL)*
+[Watch the video demo](https://www.loom.com/share/db0aa7aa9cc74f0fb3e3ce39f0a628d3)
 
-## 📊 Project Overview
+## What the app does
 
-This project delivers a production-ready machine learning system that:
+- **Predict Churn:** enter a customer's details and see the churn probability from each model, plus the average of all three.
+- **Model Performance:** compare the models' scores.
+- **CLV Analysis:** see churn and customer value by segment.
 
-- **Predicts** customer churn with 84-86% AUC accuracy
-- **Calculates** Customer Lifetime Value to prioritize high-value customers
-- **Compares** three ML models (Logistic Regression, Random Forest, XGBoost)
-- **Provides** actionable insights through an interactive web application
+## Results
 
-### Key Features
-
-✅ **Interactive Prediction Tool** - Input customer data and get real-time churn predictions  
-✅ **Model Comparison Dashboard** - Compare performance across multiple algorithms  
-✅ **CLV Analysis** - Understand revenue at risk by customer segment  
-✅ **Business Insights** - Actionable recommendations for retention strategies
-
-## 🏗️ Business Context & Methodology
-
-### Customer Lifetime Value (CLV) Calculation
-
-**Formula**: CLV = Monthly Charges × Expected Tenure
-
-**Key Assumptions**:
-- **Expected Tenure**: 24 months for all customers
-- **Rationale**: Industry average for telecom services, balances optimism with realism
-- **No Discount Rate**: Simplified model focusing on gross revenue impact
-
-### CLV Segmentation Strategy
-
-| Segment | CLV Range | Retention Priority | Strategy |
-|---------|-----------|-------------------|----------|
-| **Premium** | $3,000+ | 🔴 Critical | White-glove service, dedicated support |
-| **High** | $2,000-3,000 | 🟡 Important | Contract incentives, loyalty rewards |
-| **Medium** | $1,000-2,000 | 🟢 Standard | Feature education, usage optimization |
-| **Low** | <$1,000 | 🔵 Basic | Value demonstration, basic retention |
-
-## 🤖 Model Performance
+Scores on 1,409 test customers that were not used for training or tuning, with a 0.5 cut-off:
 
 | Model | Precision | Recall | F1 | AUC |
-|-------|-----------|--------|----|----|
-| **Logistic Regression** | 0.82 | 0.65 | 0.72 | 0.81 |
-| **Random Forest** | 0.85 | 0.68 | 0.75 | 0.84 |
-| **XGBoost** | 0.87 | 0.72 | 0.79 | **0.86** |
+|---|---|---|---|---|
+| Logistic Regression | 0.51 | **0.81** | **0.63** | 0.84 |
+| Random Forest | **0.68** | 0.50 | 0.57 | 0.84 |
+| XGBoost | 0.67 | 0.51 | 0.58 | 0.84 |
+| Average of all three | 0.61 | 0.64 | 0.62 | **0.85** |
 
-### Model Selection Rationale
+- All three models rank customers about equally well (AUC 0.84).
+- Logistic Regression finds the most churners (81%), but about half of the customers it flags would have stayed.
+- Random Forest and XGBoost raise fewer false alarms, but miss about half of the churners.
 
-- **XGBoost** selected as primary model (highest AUC: 0.86)
-- **Ensemble approach** averages all three models for final prediction
-- **Recall target** of 60%+ achieved (72% with XGBoost)
-- **High-risk validation**: Senior citizen + month-to-month + fiber optic customers correctly identified as >60% churn probability
+The best choice depends on the cost of each mistake. If a retention offer is cheap, Logistic Regression is the better fit.
 
-## 📁 Repository Structure
+![Model comparison](model_comparison.png)
 
-```
-project2-churn-prediction/
-├── README.md                 # This file
-├── AI_USAGE.md              # Documentation of AI assistance
-├── requirements.txt         # Python dependencies
-├── app.py                   # Streamlit web application
-├── data/
-│   ├── raw/                 # Original IBM dataset
-│   └── processed/           # Train/validation/test splits
-├── src/
-│   ├── data_prep.py         # Data preprocessing pipeline
-│   ├── clv_analysis.py      # CLV analysis and insights
-│   ├── train_models.py      # Model training and evaluation
-│   └── predict.py           # Prediction utilities
-├── models/
-│   ├── logistic_regression.pkl
-│   ├── random_forest.pkl
-│   ├── xgboost.pkl
-│   └── encoders.pkl         # Categorical encoders
-└── notebooks/
-    └── exploration.ipynb    # Data exploration (optional)
-```
+## What the data shows
 
-## 🛠️ Installation & Setup
+Overall, 26.5% of the 7,043 customers churned.
 
-### Prerequisites
-- Python 3.8+
-- pip package manager
+| Contract | Churn rate |
+|---|---|
+| Month-to-month | 42.7% |
+| One year | 11.3% |
+| Two year | 2.8% |
 
-### Local Development
+Customer value here is **monthly charge × months as a customer**. It measures what a customer has spent so far, not a forecast. Customers are split into four equal groups:
 
-1. **Clone the repository**
+| Group | Value so far | Churn rate |
+|---|---|---|
+| Low | Up to $394 | 43.0% |
+| Medium | $395 to $1,394 | 25.6% |
+| High | $1,394 to $3,785 | 23.1% |
+| Premium | $3,787 and above | 14.5% |
+
+Premium customers leave least often, but those who left had spent the most in total: about $1.41M of the $2.86M spent by all churned customers.
+
+## How it works
+
+1. **Clean:** convert `TotalCharges` to numbers and fill the missing values.
+2. **Add features:** tenure group, number of services, customer value, and flags such as fiber internet without online security.
+3. **Split:** 60% training, 20% validation, 20% test, keeping the same churn rate in each.
+4. **Train:** tune each model on the validation set with `GridSearchCV`, using AUC.
+5. **Evaluate:** score the final models once on the test set.
+
+## Run it locally
+
+Use Python 3.11.
+
 ```bash
-git clone https://github.com/your-username/project2-churn-prediction.git
+git clone https://github.com/yinkid28/project2-churn-prediction.git
 cd project2-churn-prediction
-```
-
-2. **Create virtual environment**
-```bash
 python -m venv venv
-source venv/bin/activate  # On Windows: venv\Scripts\activate
-```
-
-3. **Install dependencies**
-```bash
+source venv/bin/activate   # Windows: venv\Scripts\activate
 pip install -r requirements.txt
+streamlit run app.py
 ```
 
-4. **Run data preparation**
+The trained models are included. To rebuild them from the original data:
+
 ```bash
 python src/data_prep.py
-```
-
-5. **Train models**
-```bash
 python src/train_models.py
 ```
 
-6. **Launch the app**
-```bash
-streamlit run app.py
+XGBoost scores may change slightly after retraining.
+
+## Project structure
+
+```
+app.py                    Streamlit app
+src/data_prep.py          Cleaning, features and data split
+src/train_models.py       Training, tuning and evaluation
+src/clv_analysis.py       Customer value analysis
+src/interpretability.py   Feature importance
+src/predict.py            Prediction helpers
+data/processed/           Training, validation and test data
+models/                   Saved models and encoders
+model_results.csv         Test scores
 ```
 
-### Quick Start (Pre-trained Models)
-If you want to skip training and use pre-trained models:
-```bash
-streamlit run app.py
-```
-*Note: Pre-trained models are included in the repository*
+## Limitations
 
-## 📈 Key Business Insights
+- The app groups tenure and customer value slightly differently from the training code, so its predictions can differ a little from the tested models. In a check on the test set, about 2% of customers moved to a different risk level.
+- The data is one snapshot of one telecom company, so the results may not carry over to other businesses.
+- Customer value looks backwards and doesn't predict future spending.
 
-### 🎯 High-Value Customer Risk
-- **Premium CLV customers** have the highest total revenue at risk
-- Despite being valuable, they don't necessarily churn less frequently
-- **Recommendation**: Implement dedicated retention team for Premium segment
+## Use of AI
 
-### 💰 Revenue at Risk Analysis
-- **Total revenue at risk**: $2.4M across all segments
-- **Average risk per churning customer**: $1,847
-- **ROI threshold**: Justify retention spend up to $369 per customer (20% of CLV)
+I built this project with help from an AI assistant. [AI_USAGE.md](AI_USAGE.md) explains where and how.
 
-### 🚨 Critical Risk Factors
-1. **Month-to-month contracts** (+30% churn risk)
-2. **Low tenure** (<12 months) (+25% churn risk)  
-3. **Electronic check payment** (+20% churn risk)
-4. **Senior citizens** (+15% churn risk)
-5. **Fiber optic without tech support** (+15% churn risk)
+## Author
 
-## 🔧 Technical Implementation
-
-### Data Pipeline
-- **Source**: IBM Telco Customer Churn dataset (7,043 customers)
-- **Split**: 60% train / 20% validation / 20% test (stratified)
-- **Features**: 20+ engineered features including tenure buckets, service counts, and interaction flags
-
-### Feature Engineering
-```python
-# Key engineered features
-- tenure_bucket: Categorical tenure ranges (0-6m, 6-12m, etc.)
-- services_count: Total number of active services
-- monthly_to_total_ratio: Spending consistency metric
-- service_flags: Interaction features (e.g., "fiber_no_security")
-```
-
-### Model Architecture
-- **Preprocessing**: StandardScaler for Logistic Regression, none for tree-based models
-- **Hyperparameter Tuning**: GridSearchCV with validation set
-- **Class Imbalance**: Handled via `class_weight='balanced'` and `scale_pos_weight`
-- **Ensemble**: Simple average of all three model predictions
-
-### Deployment
-- **Platform**: Streamlit Community Cloud
-- **Performance**: <2 seconds per prediction
-- **Caching**: Aggressive caching of models and data using `@st.cache_resource`
-
-## 📊 Application Features
-
-### 🔮 Churn Prediction Tab
-- **Interactive Form**: Customer demographic and service inputs
-- **Real-time Prediction**: Churn probability with risk level classification
-- **Model Comparison**: Side-by-side predictions from all three models
-- **Feature Importance**: Key risk factors for the specific customer
-- **Retention Recommendations**: Personalized intervention strategies
-
-### 📈 Model Performance Tab
-- **Metrics Comparison**: Precision, Recall, F1, AUC across all models
-- **Radar Charts**: Visual performance comparison
-- **Model Insights**: Strengths and use cases for each algorithm
-- **Target Achievement**: Progress against business performance goals
-
-### 💎 CLV Analysis Tab
-- **Distribution Analysis**: CLV histogram and statistics
-- **Churn by Segment**: Churn rates across CLV quartiles
-- **Revenue at Risk**: Total potential revenue loss by segment
-- **Business Insights**: Actionable recommendations for retention strategy
-
-## 🎥 Video Demo Highlights
-
-**Duration**: 2 minutes 30 seconds
-
-- **0:00-0:30**: Problem statement and business value proposition
-- **0:30-1:00**: Live churn prediction demonstration
-- **1:00-2:00**: Model comparison and CLV analysis walkthrough
-- **2:00-2:30**: AI assistance overview and technical architecture
-
-## 🤝 AI Usage & Transparency
-
-This project leveraged AI assistance for:
-- **Code structure and best practices**
-- **Streamlit app development**
-- **Data visualization improvements**
-- **Documentation and README creation**
-
-**What I verified/implemented manually**:
-- Business logic and CLV assumptions
-- Feature engineering strategies  
-- Model selection and hyperparameter tuning
-- Performance validation and testing
-
-See [AI_USAGE.md](AI_USAGE.md) for detailed AI assistance documentation.
-
-## 📞 Future Enhancements
-
-### Short Term
-- [ ] A/B test retention campaigns on predicted high-risk customers
-- [ ] Implement SHAP explanations for better model interpretability
-- [ ] Add customer satisfaction score integration
-
-### Long Term  
-- [ ] Survival analysis for dynamic tenure prediction
-- [ ] Real-time model retraining pipeline
-- [ ] Advanced CLV models with discount rates and customer behavior
-
-## 📜 License
-
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
-
----
-
-**Built with ❤️ for data science portfolio | [LinkedIn](https://linkedin.com/in/your-profile) | [Portfolio](https://your-portfolio.com)**
+Adeyinka Adedayo: [GitHub](https://github.com/yinkid28) | [LinkedIn](https://www.linkedin.com/in/adeyinka-adedayo-931548263/)
